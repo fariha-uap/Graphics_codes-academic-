@@ -1,0 +1,234 @@
+#ifdef __APPLE__
+#include <GLUT/glut.h>
+#else
+#include <GL/glut.h>
+#endif
+#include <vector>
+#include <string>
+#include <sstream>
+#include <iostream>
+#include <cmath>
+#include <algorithm>
+
+int SCREEN_W = 900;
+int SCREEN_H = 700;
+
+struct Segment { double x0, y0, x1, y1; };
+std::vector<Segment> segs;
+double clip_xmin = -50.0, clip_ymin = -50.0, clip_xmax = 50.0, clip_ymax = 50.0;
+
+double world_left, world_right, world_bottom, world_top;
+double global_scale;
+int rect_px0, rect_py0, rect_px1, rect_py1;
+
+int toPxX(double x) { return int(std::round((x - world_left) * global_scale)); }
+int toPxY(double y) { return int(std::round((y - world_bottom) * global_scale)); }
+
+void plotPixel(int x, int y)
+{
+    glBegin(GL_POINTS);
+    glVertex2i(x, y);
+    glEnd();
+}
+
+void lineBres(int x0, int y0, int x1, int y1)
+{
+    int dx = std::abs(x1 - x0);
+    int dy = std::abs(y1 - y0);
+    int sx = (x1 >= x0) ? 1 : -1;
+    int sy = (y1 >= y0) ? 1 : -1;
+    if (dx == 0 && dy == 0) { plotPixel(x0, y0); return; }
+    if (dx >= dy)
+    {
+        int err = dx / 2;
+        int x = x0, y = y0;
+        for (int i = 0; i <= dx; ++i)
+        {
+            plotPixel(x, y);
+            x += sx;
+            err -= dy;
+            if (err < 0) { y += sy; err += dx; }
+        }
+    }
+    else
+    {
+        int err = dy / 2;
+        int x = x0, y = y0;
+        for (int i = 0; i <= dy; ++i)
+        {
+            plotPixel(x, y);
+            y += sy;
+            err -= dx;
+            if (err < 0) { x += sx; err += dy; }
+        }
+    }
+}
+
+bool liangClip(double x0, double y0, double x1, double y1,
+               double xmin, double ymin, double xmax, double ymax,
+               double &ox0, double &oy0, double &ox1, double &oy1)
+{
+    double p[4], q[4];
+    p[0] = -(x1 - x0); q[0] = x0 - xmin;
+    p[1] =  (x1 - x0); q[1] = xmax - x0;
+    p[2] = -(y1 - y0); q[2] = y0 - ymin;
+    p[3] =  (y1 - y0); q[3] = ymax - y0;
+    double umin = 0.0, umax = 1.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        if (std::abs(p[i]) < 1e-12)
+        {
+            if (q[i] < 0.0) return false;
+        }
+        else
+        {
+            double u = q[i] / p[i];
+            if (p[i] < 0.0)
+            {
+                if (u > umin) umin = u;
+            }
+            else
+            {
+                if (u < umax) umax = u;
+            }
+        }
+    }
+    if (umin > umax) return false;
+    ox0 = x0 + umin * (x1 - x0);
+    oy0 = y0 + umin * (y1 - y0);
+    ox1 = x0 + umax * (x1 - x0);
+    oy1 = y0 + umax * (y1 - y0);
+    return true;
+}
+
+void buildWorldBounds()
+{
+    double minx = clip_xmin, maxx = clip_xmax, miny = clip_ymin, maxy = clip_ymax;
+    for (auto &s : segs)
+    {
+        minx = std::min(minx, std::min(s.x0, s.x1));
+        maxx = std::max(maxx, std::max(s.x0, s.x1));
+        miny = std::min(miny, std::min(s.y0, s.y1));
+        maxy = std::max(maxy, std::max(s.y0, s.y1));
+    }
+    double pad = 12.0;
+    world_left   = minx - pad;
+    world_right  = maxx + pad;
+    world_bottom = miny - pad;
+    world_top    = maxy + pad;
+    if (world_left == world_right) { world_left -= 50; world_right += 50; }
+    if (world_bottom == world_top) { world_bottom -= 50; world_top += 50; }
+    double worldW = world_right - world_left;
+    double worldH = world_top - world_bottom;
+    double sx = (SCREEN_W - 1) / worldW;
+    double sy = (SCREEN_H - 1) / worldH;
+    global_scale = std::min(sx, sy);
+    double usedW = worldW * global_scale;
+    double usedH = worldH * global_scale;
+    double padX = std::floor((SCREEN_W - usedW) / 2.0);
+    double padY = std::floor((SCREEN_H - usedH) / 2.0);
+    world_left  -= padX / global_scale;
+    world_bottom -= padY / global_scale;
+    rect_px0 = toPxX(clip_xmin);
+    rect_py0 = toPxY(clip_ymin);
+    rect_px1 = toPxX(clip_xmax);
+    rect_py1 = toPxY(clip_ymax);
+}
+
+void drawRectOutline(int x0, int y0, int x1, int y1)
+{
+    lineBres(x0, y0, x1, y0);
+    lineBres(x1, y0, x1, y1);
+    lineBres(x1, y1, x0, y1);
+    lineBres(x0, y1, x0, y0);
+}
+
+void drawSquareMarker(int cx, int cy, int r)
+{
+    for (int dy = -r; dy <= r; ++dy)
+        for (int dx = -r; dx <= r; ++dx)
+            plotPixel(cx + dx, cy + dy);
+}
+
+void display()
+{
+    glClear(GL_COLOR_BUFFER_BIT);
+    glPointSize(1.0f);
+    glColor3f(0.0f, 0.8f, 0.9f);
+    for (auto &s : segs)
+    {
+        int ax = toPxX(s.x0), ay = toPxY(s.y0);
+        int bx = toPxX(s.x1), by = toPxY(s.y1);
+        lineBres(ax, ay, bx, by);
+    }
+    glColor3f(0.95f, 0.85f, 0.15f);
+    drawRectOutline(rect_px0, rect_py0, rect_px1, rect_py1);
+    glColor3f(0.9f, 0.2f, 0.7f);
+    for (auto &s : segs)
+    {
+        double cx0, cy0, cx1, cy1;
+        if (liangClip(s.x0, s.y0, s.x1, s.y1, clip_xmin, clip_ymin, clip_xmax, clip_ymax, cx0, cy0, cx1, cy1))
+        {
+            int px0 = toPxX(cx0), py0 = toPxY(cy0);
+            int px1 = toPxX(cx1), py1 = toPxY(cy1);
+            for (int t = -1; t <= 1; ++t)
+            {
+                lineBres(px0 + t, py0, px1 + t, py1);
+                lineBres(px0, py0 + t, px1, py1 + t);
+            }
+            drawSquareMarker(px0, py0, 1);
+            drawSquareMarker(px1, py1, 1);
+        }
+    }
+    glFlush();
+}
+
+int main(int argc, char **argv)
+{
+    std::cout << "Enter clip xmin ymin xmax ymax (Enter for -50 -50 50 50): ";
+    std::string ln;
+    std::getline(std::cin, ln);
+    if (!ln.empty())
+    {
+        std::istringstream ss(ln);
+        double a,b,c,d;
+        if (ss >> a >> b >> c >> d) { clip_xmin = a; clip_ymin = b; clip_xmax = c; clip_ymax = d; }
+    }
+    std::cout << "Enter number of segments (Enter for 4): ";
+    std::getline(std::cin, ln);
+    int n = 4;
+    if (!ln.empty()) { std::istringstream ss(ln); ss >> n; if (n < 0) n = 0; }
+    if (n == 0)
+    {
+        segs.push_back({-120.0, -10.0, 120.0, 10.0});
+        segs.push_back({-60.0, -80.0, 60.0, 140.0});
+        segs.push_back({-200.0, 0.0, -120.0, 0.0});
+        segs.push_back({-10.0, 30.0, 10.0, 30.0});
+    }
+    else
+    {
+        std::cout << "Enter segments one per line as: x0 y0 x1 y1\n";
+        for (int i = 0; i < n; ++i)
+        {
+            std::cout << "seg " << (i+1) << ": ";
+            std::getline(std::cin, ln);
+            if (ln.empty()) { --i; continue; }
+            std::istringstream ss(ln);
+            double a,b,c,d;
+            if (ss >> a >> b >> c >> d) segs.push_back({a,b,c,d}); else --i;
+        }
+    }
+    buildWorldBounds();
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_SINGLE | GLUT_RGB);
+    glutInitWindowSize(SCREEN_W, SCREEN_H);
+    glutInitWindowPosition(40, 40);
+    glutCreateWindow("Liang-Barsky Clipping - rephrased");
+    glClearColor(0.06f, 0.06f, 0.06f, 1.0f);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0, SCREEN_W - 1, 0, SCREEN_H - 1);
+    glutDisplayFunc(display);
+    glutMainLoop();
+    return 0;
+}

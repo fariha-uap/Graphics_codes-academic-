@@ -1,0 +1,199 @@
+#ifdef __APPLE__
+#include <GLUT/glut.h>
+#else
+#include <GL/glut.h>
+#endif
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <algorithm>
+#include <cmath>
+
+int SCREEN_W = 800;
+int SCREEN_H = 600;
+int w_x1 = 50;
+int w_y1 = 50;
+int w_x2 = 400;
+int w_y2 = 350;
+
+int v_x1, v_y1, v_x2, v_y2;
+
+void set_pixel_at(int x, int y)
+{
+    glBegin(GL_POINTS);
+    glVertex2i(x, y);
+    glEnd();
+}
+
+void draw_line_algorithm(int xA, int yA, int xB, int yB)
+{
+    int diffX = std::abs(xB - xA);
+    int diffY = std::abs(yB - yA);
+
+    int incX, incY;
+
+    if (xB >= xA)
+    {
+        incX = 1;
+    }
+    else
+    {
+        incX = -1;
+    }
+
+    if (yB >= yA)
+    {
+        incY = 1;
+    }
+    else
+    {
+        incY = -1;
+    }
+
+    if (diffX == 0 && diffY == 0)
+    {
+        set_pixel_at(xA, yA);
+        return;
+    }
+
+    if (diffX >= diffY)
+    {
+        int errorVal = diffX / 2;
+        int currentX = xA;
+        int currentY = yA;
+
+        int i = 0;
+        while (i <= diffX)
+        {
+            set_pixel_at(currentX, currentY);
+            currentX += incX;
+            errorVal -= diffY;
+            if (errorVal < 0)
+            {
+                currentY += incY;
+                errorVal += diffX;
+            }
+            i++;
+        }
+    }
+    else
+    {
+        int errorVal = diffY / 2;
+        int currentX = xA;
+        int currentY = yA;
+
+        int i = 0;
+        while (i <= diffY)
+        {
+            set_pixel_at(currentX, currentY);
+            currentY += incY;
+            errorVal -= diffX;
+            if (errorVal < 0)
+            {
+                currentX += incX;
+                errorVal += diffY;
+            }
+            i++;
+        }
+    }
+}
+
+void render_callback()
+{
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColor3f(1.0f, 1.0f, 1.0f);
+    glPointSize(1.0f);
+    draw_line_algorithm(v_x1, v_y1, v_x2, v_y2);
+    glFlush();
+}
+
+void calculate_pixel_coords()
+{
+    int lowX = std::min(w_x1, w_x2);
+    int highX = std::max(w_x1, w_x2);
+    int lowY = std::min(w_y1, w_y2);
+    int highY = std::max(w_y1, w_y2);
+
+    int padding = 20;
+
+    double w_left = double(lowX - padding);
+    double w_right = double(highX + padding);
+    double w_bottom = double(lowY - padding);
+    double w_top = double(highY + padding);
+
+    if (w_left == w_right)
+    {
+        w_left -= 100;
+        w_right += 100;
+    }
+    if (w_bottom == w_top)
+    {
+        w_bottom -= 100;
+        w_top += 100;
+    }
+
+    double world_width = w_right - w_left;
+    double world_height = w_top - w_bottom;
+
+    double scaleX = (SCREEN_W - 1) / world_width;
+    double scaleY = (SCREEN_H - 1) / world_height;
+
+    double finalScale = std::min(scaleX, scaleY);
+
+    double pixelWidthUsed = world_width * finalScale;
+    double pixelHeightUsed = world_height * finalScale;
+
+    double horizontalPad = std::floor((SCREEN_W - pixelWidthUsed) / 2.0);
+    double verticalPad = std::floor((SCREEN_H - pixelHeightUsed) / 2.0);
+
+    auto transformX = [&](int worldX) -> int {
+        return int(std::round(horizontalPad + (double(worldX) - w_left) * finalScale));
+    };
+
+    auto transformY = [&](int worldY) -> int {
+        return int(std::round(verticalPad + (double(worldY) - w_bottom) * finalScale));
+    };
+
+    v_x1 = transformX(w_x1);
+    v_y1 = transformY(w_y1);
+    v_x2 = transformX(w_x2);
+    v_y2 = transformY(w_y2);
+}
+
+int main(int argc, char **argv)
+{
+    std::cout << "Press Enter to use defaults or Enter V_x1 V_y1 V_x2 V_y2: ";
+    std::string inputLine;
+    std::getline(std::cin, inputLine);
+
+    if (!inputLine.empty())
+    {
+        std::istringstream lineStream(inputLine);
+        int c1, c2, c3, c4;
+        if (lineStream >> c1 >> c2 >> c3 >> c4)
+        {
+            w_x1 = c1;
+            w_y1 = c2;
+            w_x2 = c3;
+            w_y2 = c4;
+        }
+    }
+
+    calculate_pixel_coords();
+
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_SINGLE | GLUT_RGB);
+    glutInitWindowSize(SCREEN_W, SCREEN_H);
+    glutInitWindowPosition(100, 100);
+    glutCreateWindow("Line Drawing Algorithm");
+
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0, SCREEN_W - 1, 0, SCREEN_H - 1);
+
+    glutDisplayFunc(render_callback);
+    glutMainLoop();
+
+    return 0;
+}

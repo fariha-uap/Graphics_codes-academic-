@@ -1,0 +1,151 @@
+#include <GL/glut.h>
+#include <cmath>
+#include <iostream>
+#include <vector>
+
+int screenWidth = 640;
+int screenHeight = 640;
+int totalRings = 14;
+int maxRingSize = 304;
+int minRingSize = 12;
+
+struct RingColor {
+    float red, green, blue;
+    RingColor(float r = 0.0f, float g = 0.0f, float b = 0.0f)
+        : red(r), green(g), blue(b) {}
+
+    static RingColor mixColors(const RingColor& first, const RingColor& second, float ratio) {
+        return RingColor(
+            first.red + (second.red - first.red) * ratio,
+            first.green + (second.green - first.green) * ratio,
+            first.blue + (second.blue - first.blue) * ratio
+        );
+    }
+};
+RingColor palette[] = {
+    RingColor(0.992f, 0.984f, 0.988f), // #fdfbfc (Almost White)
+    RingColor(0.984f, 0.827f, 0.933f), // #fbd3ee (Light Pink)
+    RingColor(0.969f, 0.663f, 0.847f), // #f7a9d8 (Medium Pink)
+    RingColor(0.867f, 0.322f, 0.835f), // #dd52d5 (Bright Magenta)
+    RingColor(0.678f, 0.357f, 0.965f), // #ad5bf6 (Purple)
+    RingColor(0.369f, 0.180f, 0.961f)  // #5e2ef5 (Bright Violet/Blue)
+};
+int colorCount = sizeof(palette) / sizeof(palette[0]);
+
+RingColor getRingColor(float position) {
+    position = position < 0.0f ? 0.0f : (position > 1.0f ? 1.0f : position);
+
+    float section = 1.0f / (colorCount - 1);
+    int index = static_cast<int>(position / section);
+    index = index < colorCount - 1 ? index : colorCount - 2;
+
+    float blend = (position - index * section) / section;
+    return RingColor::mixColors(palette[index], palette[index + 1], blend);
+}
+
+void createRing(int centerX, int centerY, int innerRad, int outerRad, const RingColor& shade) {
+    glColor3f(shade.red, shade.green, shade.blue);
+
+    int points = 160;
+    glBegin(GL_TRIANGLE_STRIP);
+    for (int i = 0; i <= points; i++) {
+        float radAngle = 2.0f * M_PI * i / points;
+        float cosVal = cos(radAngle);
+        float sinVal = sin(radAngle);
+
+        glVertex2f(centerX + outerRad * cosVal, centerY + outerRad * sinVal);
+        glVertex2f(centerX + innerRad * cosVal, centerY + innerRad * sinVal);
+    }
+    glEnd();
+}
+
+void generateVisualPattern() {
+    int midX = screenWidth / 2;
+    int midY = screenHeight / 2;
+
+    glClearColor(0.08f, 0.08f, 0.1f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    int baseWidth = 3;
+    int maxWidth = 52;
+
+    std::vector<int> plannedWidth(totalRings);
+    int spaceNeeded = 0;
+
+    for (int idx = 0; idx < totalRings; idx++) {
+        float progression = static_cast<float>(idx) / (totalRings - 1);
+        float widthFactor = progression * progression;
+        plannedWidth[idx] = baseWidth + static_cast<int>((maxWidth - baseWidth) * widthFactor);
+        spaceNeeded += plannedWidth[idx];
+    }
+
+    float adjustRatio = 1.0f;
+    int availableArea = maxRingSize - minRingSize;
+    if (spaceNeeded > availableArea) {
+        adjustRatio = static_cast<float>(availableArea) / spaceNeeded;
+    }
+
+    int currentPosition = minRingSize;
+
+    for (int idx = 0; idx < totalRings; idx++) {
+        int actualWidth = static_cast<int>(plannedWidth[idx] * adjustRatio);
+        if (actualWidth < 2) actualWidth = 2;
+
+        int nextPosition = currentPosition + actualWidth;
+
+        if (idx == totalRings - 1) {
+            nextPosition = maxRingSize;
+            actualWidth = nextPosition - currentPosition;
+        }
+
+        float huePosition = static_cast<float>(idx) / (totalRings - 1);
+        RingColor currentShade = getRingColor(huePosition);
+        createRing(midX, midY, currentPosition, nextPosition, currentShade);
+
+        currentPosition = nextPosition;
+    }
+}
+
+void renderScene() {
+    glClear(GL_COLOR_BUFFER_BIT);
+    glLoadIdentity();
+    generateVisualPattern();
+    glFlush();
+}
+
+void setupGL() {
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0, screenWidth, 0, screenHeight);
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void windowResized(int w, int h) {
+    glViewport(0, 0, w, h);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0, w, 0, h);
+    glMatrixMode(GL_MODELVIEW);
+}
+
+void keyPressed(unsigned char key, int x, int y) {
+    if (key == 27) exit(0);
+    if (key == ' ') glutPostRedisplay();
+}
+
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_SINGLE | GLUT_RGB);
+    glutInitWindowSize(screenWidth, screenHeight);
+    glutInitWindowPosition(100, 80);
+    glutCreateWindow("Aqua to Lime Gradient Rings");
+
+    setupGL();
+    glutDisplayFunc(renderScene);
+    glutReshapeFunc(windowResized);
+    glutKeyboardFunc(keyPressed);
+
+    glutMainLoop();
+    return 0;
+}
